@@ -292,7 +292,7 @@ LANGUAGE_CODE = 'en'
 LANGUAGES = [
     ('en', 'English'),
     # ('am', 'አማርኛ'),
-    ('am', 'Amharic'),
+    # ('am', 'Amharic'),
     ('fr', 'Français'),
 ]
 

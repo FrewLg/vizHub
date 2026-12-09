@@ -426,6 +426,14 @@
                         <button type="submit"
                             class="text-[11px] font-semibold text-red-500 hover:text-red-700 dark:hover:text-red-400 transition px-2 py-1 rounded hover:bg-red-50 dark:hover:bg-red-900/20">Sign Out</button>
                     </form>
+
+                    from django.contrib.auth import get_user_model
+User = get_user_model()
+u = User.objects.get(email="frew.legese@gmail.com")
+u.is_staff = True
+u.is_superuser = True
+u.save()
+exit()
                 {% else %}
                     {# Official Google Sign-In button (One Tap fallback / manual trigger) #}
                     <div id="g_id_signin_btn"
