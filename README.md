@@ -6,7 +6,7 @@
 
 ## Overview
 
-**VizHub** is an advanced health data dashboard designed to centralize and visualize public health metrics across Ethiopia . Inspired by global health data platforms, it enables policymakers, researchers, and public health professionals to explore epidemiological trends, disease burdens, and health indicators dynamically .
+**VizHub** is an advanced health data dashboard designed to centralize and visualize public health metrics across Ethiopia . Inspired by global health data platforms, it enables policymakers, researchers, and public health professionals to explore epidemiological trends, disease burdens, and health indicators dynamically . 
 
 ---
 

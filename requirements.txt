@@ -132,7 +132,7 @@ mysqlclient==2.1.1
 # pipenv==2025.0.3
 # pipfile==0.0.2
 # platformdirs==4.2.2
-# plotly==6.9.0
+plotly==6.9.0
 # pluggy==1.5.0
 # protobuf==7.35.1
 # psutil==7.0.0
@@ -244,3 +244,5 @@ Pillow==11.3.0
 openpyxl==3.1.5
 pandas==2.3.0 
 requests==2.32.3
+# plotly
+gunicorn
