@@ -354,6 +354,8 @@
         .dark ::-webkit-scrollbar-thumb { background: #1e3a6e; }
     </style>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.8.1/nouislider.min.css">
+    {# D3 must load before the workspace block so chart scripts can call d3.* #}
+    <script src="https://d3js.org/d3.v7.min.js"></script>
 
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 dark:text-gray-100 flex flex-col h-screen overflow-hidden transition-colors duration-200">
@@ -619,10 +621,9 @@
     <!-- JS part -->
       <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    {# chart-tools.js — VizTools toolbar: PNG/SVG/CSV/JSON/PDF export, zoom, fullscreen, share #}
+    <script src="{% static 'analytics_hub/js/chart-tools.js' %}"></script>
  
- <script src="https://cdn.jsdelivr.net/npm/chart.js" ></script> 
-  
-<script src="https://d3js.org/d3.v7.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.8.1/nouislider.min.js"></script>
 
     <script>
@@ -661,13 +662,46 @@
         }
 
  
-        function downloadChart(canvasId) {
-            const canvas = document.getElementById(canvasId);
-            const image = canvas.toDataURL("image/png");
-            const a = document.createElement('a');
-            a.href = image;
-            a.download = canvasId + '-export.png';
-            a.click();
+        /**
+         * Export a D3 SVG chart as a PNG download.
+         * svgId — the id of the <svg> element (e.g. "bar-svg" or "line-svg")
+         *         OR the id of the wrapper <div> whose first <svg> child is used.
+         */
+        function downloadChart(svgId) {
+            // Accept either the SVG id directly or a wrapper div id
+            let svgEl = document.getElementById(svgId);
+            if (svgEl && svgEl.tagName.toLowerCase() !== "svg") {
+                svgEl = svgEl.querySelector("svg");
+            }
+            if (!svgEl) {
+                console.warn("downloadChart: no SVG found for id", svgId);
+                return;
+            }
+
+            const svgData   = new XMLSerializer().serializeToString(svgEl);
+            const svgBlob   = new Blob([svgData], { type: "image/svg+xml;charset=utf-8" });
+            const url       = URL.createObjectURL(svgBlob);
+            const img       = new Image();
+            const W         = svgEl.getAttribute("width")  || svgEl.clientWidth  || 800;
+            const H         = svgEl.getAttribute("height") || svgEl.clientHeight || 500;
+
+            img.onload = function () {
+                const canvas  = document.createElement("canvas");
+                canvas.width  = W * 2;   // 2× for retina quality
+                canvas.height = H * 2;
+                const ctx = canvas.getContext("2d");
+                ctx.scale(2, 2);
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, W, H);
+                ctx.drawImage(img, 0, 0, W, H);
+                URL.revokeObjectURL(url);
+
+                const a      = document.createElement("a");
+                a.href       = canvas.toDataURL("image/png");
+                a.download   = svgId + "-export.png";
+                a.click();
+            };
+            img.src = url;
         }
 
         // Download Table as CSV File
@@ -871,8 +905,8 @@ function switchLanguage(lang) {
                 // Chart card headings (bar_chart.html)
                 const barTitle  = document.getElementById('bar-card-title');
                 const lineTitle = document.getElementById('line-card-title');
-                if (barTitle)  barTitle.textContent  = name + ' — by Location';
-                if (lineTitle) lineTitle.textContent = name + ' — Trend Over Time';
+                if (barTitle)  barTitle.textContent  = name + '';
+                if (lineTitle) lineTitle.textContent = name + 'Trend';
 
                 // Map legend title (updated immediately, before refreshMap fires)
                 const legendTitle = document.getElementById('legend-title');

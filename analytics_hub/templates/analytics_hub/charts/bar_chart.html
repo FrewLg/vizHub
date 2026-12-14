@@ -1,113 +1,450 @@
-  
+
 {% extends "analytics_hub/viz_base.html" %}
 
 {% block viz_title %}
-Observation by Location
+Analysis Observation:  {{ indicator_name|default:"Observation" }}
 {% endblock %}
 
 {% block chart_content %}
 
+{# ── Bar Chart ─────────────────────────────────────────────────────────── #}
 <div class="bg-white dark:bg-gray-800 p-4 rounded">
-    <h3 id="bar-card-title" class="text-sm font-semibold text-[#1a2340] dark:text-gray-100 mb-2">
-        {{ indicator_name|default:"Observation" }} — by Location
-    </h3>
-    <div style="height:420px;">
-        <canvas id="barChart"></canvas>
-    </div>
+    <h3 id="bar-card-title" class="text-sm font-semibold text-[#1a2340] dark:text-gray-100 mb-2"></h3>
+    {# overflow:hidden clips bars/labels that scroll outside view when zoomed #}
+    <div id="bar-chart-wrap" style="position:relative; height:420px; width:100%; overflow:hidden; cursor:grab;"></div>
+    <p class="text-[10px] text-gray-400 mt-1 select-none">Scroll to zoom · Drag to pan · Double-click to reset</p>
 </div>
 
-<hr>
+<hr class="my-3">
 
+{# ── Line / Area Chart ─────────────────────────────────────────────────── #}
 <div class="bg-white dark:bg-gray-800 p-4 rounded mt-2">
-    <h3 id="line-card-title" class="text-sm font-semibold text-[#1a2340] dark:text-gray-100 mb-2">
-        {{ indicator_name|default:"Observation" }} — Trend Over Time
-    </h3>
-    <div class="mt-1 pb-2">
-        <canvas id="lineChart" style="max-height:160px;"></canvas>
-    </div>
+    <h3 id="line-card-title" class="text-sm font-semibold text-[#1a2340] dark:text-gray-100 mb-2"></h3>
+    <div id="line-chart-wrap" style="position:relative; height:220px; width:100%; overflow:hidden; cursor:grab;"></div>
+    <p class="text-[10px] text-gray-400 mt-1 select-none">Scroll to zoom · Drag to pan · Double-click to reset</p>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
-let barChart  = null;
-let lineChart = null;
+/* =========================================================================
+   D3 v7  —  Bar + Line/Area charts  with  zoom / pan
+   Public API (unchanged signature):
+     window.buildCharts(barLabels, barValues, lineLabels, lineValues, name)
+   Zoom API (called by VizTools toolbar):
+     window.chartZoom.in()   .out()   .reset()
+   Data snapshot (used by VizTools for CSV / JSON export):
+     window._chartData  = { bar: [{label,value}], line: [{year,value}] }
+   Current indicator name:
+     window._currentIndicatorName
+   ========================================================================= */
+(function () {
+  "use strict";
 
-function buildCharts(barLabels, barValues, lineLabels, lineValues, indicatorName) {
+  // ── Brand colours ──────────────────────────────────────────────────────
+  const C = {
+    primary:    "#06439e",
+    primary75:  "rgba(6,67,158,0.78)",
+    accent:     "#21b24b",
+    accentFill: "rgba(33,178,75,0.10)",
+    grid:       "rgba(219,232,251,0.7)",
+    text:       "#1a2340",
+    muted:      "#64748b",
+    font:       "'Inter', system-ui, sans-serif",
+  };
 
-    // Update card header titles
-    const barTitle  = document.getElementById('bar-card-title');
-    const lineTitle = document.getElementById('line-card-title');
-    if (barTitle)  barTitle.textContent  = (indicatorName || 'Observation') + ' — by Location';
-    if (lineTitle) lineTitle.textContent = (indicatorName || 'Observation') + ' — Trend Over Time';
+  // ── Tooltip singleton ─────────────────────────────────────────────────
+  if (!document.getElementById("vizhub-tooltip")) {
+    d3.select("body").append("div")
+      .attr("id", "vizhub-tooltip")
+      .style("position",       "fixed")
+      .style("pointer-events", "none")
+      .style("background",     "#fff")
+      .style("border",         "1px solid #dbe8fb")
+      .style("border-radius",  "8px")
+      .style("padding",        "8px 12px")
+      .style("font-size",      "12px")
+      .style("font-family",    C.font)
+      .style("color",          C.text)
+      .style("box-shadow",     "0 4px 18px rgba(6,67,158,.13)")
+      .style("opacity",        "0")
+      .style("transition",     "opacity .15s")
+      .style("z-index",        "9999");
+  }
+  function tip() { return d3.select("#vizhub-tooltip"); }
 
-    // ── Bar chart ─────────────────────────────────────────────────────
-    if (barChart) {
-        barChart.data.labels              = barLabels;
-        barChart.data.datasets[0].data   = barValues;
-        barChart.data.datasets[0].label  = indicatorName;
-        barChart.options.scales.y.title.text = indicatorName + ' Value';
-        barChart.update();
-    } else {
-        barChart = new Chart(document.getElementById('barChart'), {
-            type: 'bar',
-            data: {
-                labels: barLabels,
-                datasets: [{
-                    label: indicatorName,
-                    data: barValues,
-                    backgroundColor: 'rgba(6,67,158,0.75)',
-                    borderColor:     '#06439e',
-                    borderWidth: 1
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: {
-                    x: { ticks: { maxRotation: 45, minRotation: 45 } },
-                    y: { beginAtZero: true, title: { display: true, text: indicatorName + ' Value' } }
-                }
-            }
-        });
-    }
+  // ── Tick formatter ────────────────────────────────────────────────────
+  function fmtTick(v) {
+    if (Math.abs(v) >= 1e6) return d3.format(".2s")(v).replace("G","B");
+    if (Math.abs(v) >= 1e3) return d3.format(".2s")(v);
+    return d3.format(",.0f")(v);
+  }
 
-    // ── Line chart ────────────────────────────────────────────────────
-    if (lineChart) {
-        lineChart.data.labels            = lineLabels;
-        lineChart.data.datasets[0].data  = lineValues;
-        lineChart.data.datasets[0].label = indicatorName + ' Trend';
-        lineChart.update();
-    } else {
-        lineChart = new Chart(document.getElementById('lineChart'), {
-            type: 'line',
-            data: {
-                labels: lineLabels,
-                datasets: [{
-                    label: indicatorName + ' Trend',
-                    data: lineValues,
-                    borderColor: '#21b24b',
-                    backgroundColor: 'rgba(33,178,75,0.1)',
-                    fill: true,
-                    tension: 0.3
-                }]
-            },
-            options: {
-                responsive: true,
-                scales: { y: { beginAtZero: true } }
-            }
-        });
-    }
-}
+  // ── Measure wrapper (works while panel is hidden) ─────────────────────
+  function wrapSize(el, fallbackH) {
+    const r = el.getBoundingClientRect();
+    const w = r.width  || el.offsetWidth
+                       || (el.parentElement && el.parentElement.clientWidth)
+                       || 600;
+    const h = r.height || el.offsetHeight || fallbackH;
+    return { w, h };
+  }
 
-// Boot with server-rendered data
-buildCharts(
+  // ── Zoom behaviour handles — stored so toolbar can call them ──────────
+  let _barZoom  = null;   // d3.zoom instance for bar chart
+  let _lineZoom = null;   // d3.zoom instance for line chart
+  let _barSvgSel  = null; // d3 selection of bar  <svg>
+  let _lineSvgSel = null; // d3 selection of line <svg>
+
+  // ══════════════════════════════════════════════════════════════════════
+  //  BAR CHART  (horizontal pan + zoom on the x-axis only)
+  // ══════════════════════════════════════════════════════════════════════
+  function drawBar(labels, values) {
+    const wrap = document.getElementById("bar-chart-wrap");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+
+    const { w: W, h: H } = wrapSize(wrap, 420);
+    const mg = { top: 16, right: 24, bottom: 110, left: 72 };
+    const iW = Math.max(W - mg.left - mg.right, 10);
+    const iH = Math.max(H - mg.top  - mg.bottom, 10);
+
+    const data = labels.map((l, i) => ({ label: l, value: values[i] ?? 0 }));
+
+    // ── SVG skeleton ────────────────────────────────────────────────────
+    const svg = d3.select(wrap).append("svg")
+      .attr("id",     "bar-svg")
+      .attr("width",  W)
+      .attr("height", H)
+      .style("font-family", C.font);
+
+    // Clip path so bars and x-labels don't overflow the plot area
+    const clipId = "bar-clip";
+    svg.append("defs").append("clipPath").attr("id", clipId)
+       .append("rect").attr("width", iW).attr("height", H);
+
+    const g = svg.append("g")
+      .attr("transform", `translate(${mg.left},${mg.top})`);
+
+    // ── Scales ───────────────────────────────────────────────────────────
+    const xScale0 = d3.scaleBand()       // original — never mutated
+      .domain(data.map(d => d.label))
+      .range([0, iW]).padding(0.28);
+
+    const yMax   = d3.max(data, d => d.value) || 1;
+    const yScale = d3.scaleLinear()
+      .domain([0, yMax * 1.08]).nice()
+      .range([iH, 0]);
+
+    // ── Grid (y) ─────────────────────────────────────────────────────────
+    const gGrid = g.append("g").attr("class","y-grid").call(
+      d3.axisLeft(yScale).tickSize(-iW).tickFormat("").ticks(5)
+    ).call(gr => {
+      gr.select(".domain").remove();
+      gr.selectAll("line").attr("stroke", C.grid).attr("stroke-dasharray","3,3");
+    });
+
+    // ── Clipped group for bars + x-axis ──────────────────────────────────
+    const gBars = g.append("g").attr("clip-path", `url(#${clipId})`);
+
+    // Bars
+    gBars.selectAll(".bar").data(data).join("rect")
+      .attr("class", "bar")
+      .attr("x",      d => xScale0(d.label))
+      .attr("width",  xScale0.bandwidth())
+      .attr("y",      iH).attr("height", 0)
+      .attr("fill",   C.primary75)
+      .attr("rx", 3).attr("ry", 3)
+      .on("mouseover", function(event, d) {
+        d3.select(this).attr("fill", C.primary);
+        tip().style("opacity","1")
+          .html(`<strong>${d.label}</strong><br/>Value: ${d.value.toLocaleString(undefined,{maximumFractionDigits:2})}`);
+      })
+      .on("mousemove", function(event) {
+        tip().style("left",(event.clientX+14)+"px").style("top",(event.clientY-40)+"px");
+      })
+      .on("mouseout", function() {
+        d3.select(this).attr("fill", C.primary75);
+        tip().style("opacity","0");
+      })
+      .transition().duration(600).ease(d3.easeCubicOut)
+        .attr("y",      d => yScale(d.value))
+        .attr("height", d => iH - yScale(d.value));
+
+    // ── Axes ──────────────────────────────────────────────────────────────
+    // X axis — rendered inside the clipped group so it pans with the bars
+    const gXAxis = gBars.append("g")
+      .attr("class","x-axis")
+      .attr("transform", `translate(0,${iH})`)
+      .call(d3.axisBottom(xScale0).tickSize(0))
+      .call(ax => ax.select(".domain").attr("stroke","#dbe8fb"))
+      .selectAll("text")
+        .attr("transform","rotate(-40)")
+        .style("text-anchor","end")
+        .style("font-size","11px")
+        .style("fill", C.text);
+
+    // Y axis — fixed (not clipped)
+    g.append("g").attr("class","y-axis")
+      .call(d3.axisLeft(yScale).ticks(5).tickFormat(fmtTick).tickSize(0))
+      .call(ax => ax.select(".domain").remove())
+      .selectAll("text").style("font-size","11px").style("fill", C.text);
+
+    g.append("text").attr("id","bar-y-label")
+      .attr("transform","rotate(-90)")
+      .attr("x",-(iH/2)).attr("y",-mg.left+14)
+      .attr("text-anchor","middle")
+      .style("font-size","11px").style("fill", C.muted);
+
+    // ── D3 Zoom (x-axis only, constrains y) ───────────────────────────────
+    const zoom = d3.zoom()
+      .scaleExtent([1, 12])
+      .translateExtent([[0, 0], [iW, iH]])
+      .extent([[0, 0], [iW, iH]])
+      .on("zoom", function(event) {
+        const t  = event.transform;
+        // Re-scale band axis
+        const xNew = t.rescaleX(
+          d3.scaleLinear().domain([0, iW]).range([0, iW])
+        );
+        // Map rescaled linear positions back to band positions
+        const bandwidth = xScale0.bandwidth() * t.k;
+        gBars.selectAll(".bar")
+          .attr("x",     d => t.applyX(xScale0(d.label)))
+          .attr("width", bandwidth);
+        // Redraw x-axis ticks with translated positions
+        gBars.select(".x-axis").call(
+          d3.axisBottom(xScale0).tickSize(0)
+        ).call(ax => ax.select(".domain").attr("stroke","#dbe8fb"))
+         .attr("transform", `translate(0,${iH})`)
+         .selectAll("text")
+           .attr("x", function(d) {
+             return t.applyX(xScale0(d) + xScale0.bandwidth()/2) - xScale0.bandwidth()/2;
+           })
+           .attr("transform","rotate(-40)")
+           .style("text-anchor","end")
+           .style("font-size","11px")
+           .style("fill", C.text);
+
+        // Visual cursor feedback
+        wrap.style.cursor = event.sourceEvent && event.sourceEvent.type === "mousemove"
+          ? "grabbing" : "grab";
+      });
+
+    svg.call(zoom).on("dblclick.zoom", () => svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity));
+
+    // Store for toolbar access
+    _barZoom    = zoom;
+    _barSvgSel  = svg;
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  //  LINE / AREA CHART  (x+y zoom + pan)
+  // ══════════════════════════════════════════════════════════════════════
+  function drawLine(labels, values) {
+    const wrap = document.getElementById("line-chart-wrap");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+
+    const { w: W, h: H } = wrapSize(wrap, 220);
+    const mg = { top: 12, right: 24, bottom: 36, left: 72 };
+    const iW = Math.max(W - mg.left - mg.right, 10);
+    const iH = Math.max(H - mg.top  - mg.bottom, 10);
+
+    const data = labels.map((l, i) => ({ year: l, value: values[i] ?? 0 }));
+
+    const svg = d3.select(wrap).append("svg")
+      .attr("id","line-svg").attr("width",W).attr("height",H)
+      .style("font-family", C.font);
+
+    const lineClipId = "line-clip";
+    svg.append("defs").append("clipPath").attr("id", lineClipId)
+       .append("rect").attr("width", iW).attr("height", iH);
+
+    const g = svg.append("g").attr("transform",`translate(${mg.left},${mg.top})`);
+
+    const xScale0 = d3.scalePoint()
+      .domain(data.map(d => d.year)).range([0, iW]).padding(0.5);
+    const yMax   = d3.max(data, d => d.value) || 1;
+    const yScale0 = d3.scaleLinear()
+      .domain([0, yMax * 1.1]).nice().range([iH, 0]);
+
+    // Grid
+    g.append("g").call(
+      d3.axisLeft(yScale0).tickSize(-iW).tickFormat("").ticks(4)
+    ).call(gr => {
+      gr.select(".domain").remove();
+      gr.selectAll("line").attr("stroke", C.grid).attr("stroke-dasharray","3,3");
+    });
+
+    // Clipped group for content
+    const gClip = g.append("g").attr("clip-path",`url(#${lineClipId})`);
+
+    // Area + line paths
+    const areaFn = d3.area()
+      .x(d => xScale0(d.year)).y0(iH).y1(d => yScale0(d.value))
+      .curve(d3.curveMonotoneX);
+    const lineFn = d3.line()
+      .x(d => xScale0(d.year)).y(d => yScale0(d.value))
+      .curve(d3.curveMonotoneX);
+
+    const areaPath = gClip.append("path").datum(data)
+      .attr("class","area-path").attr("fill", C.accentFill).attr("d", areaFn);
+
+    const linePath = gClip.append("path").datum(data)
+      .attr("class","line-path")
+      .attr("fill","none").attr("stroke", C.accent).attr("stroke-width",2.5)
+      .attr("d", lineFn);
+
+    const len = linePath.node().getTotalLength();
+    linePath.attr("stroke-dasharray",`${len} ${len}`).attr("stroke-dashoffset",len)
+      .transition().duration(800).ease(d3.easeLinear).attr("stroke-dashoffset",0);
+
+    const dots = gClip.selectAll(".dot").data(data).join("circle")
+      .attr("class","dot")
+      .attr("cx", d => xScale0(d.year)).attr("cy", d => yScale0(d.value))
+      .attr("r",5).attr("fill", C.accent).attr("stroke","#fff").attr("stroke-width",2)
+      .on("mouseover", function(event, d) {
+        d3.select(this).attr("r",7);
+        tip().style("opacity","1")
+          .html(`Year: <strong>${d.year}</strong><br/>Value: ${d.value.toLocaleString(undefined,{maximumFractionDigits:2})}`);
+      })
+      .on("mousemove", function(event) {
+        tip().style("left",(event.clientX+14)+"px").style("top",(event.clientY-40)+"px");
+      })
+      .on("mouseout", function() { d3.select(this).attr("r",5); tip().style("opacity","0"); });
+
+    // Axes
+    const gXAxis = g.append("g").attr("class","x-axis")
+      .attr("transform",`translate(0,${iH})`)
+      .call(d3.axisBottom(xScale0).tickSize(0))
+      .call(ax => ax.select(".domain").attr("stroke","#dbe8fb"))
+      .selectAll("text").style("font-size","11px").style("fill", C.text);
+
+    const gYAxis = g.append("g").attr("class","y-axis")
+      .call(d3.axisLeft(yScale0).ticks(4).tickFormat(fmtTick).tickSize(0))
+      .call(ax => ax.select(".domain").remove())
+      .selectAll("text").style("font-size","11px").style("fill", C.text);
+
+    g.append("text")
+      .attr("transform","rotate(-90)").attr("x",-(iH/2)).attr("y",-mg.left+14)
+      .attr("text-anchor","middle").style("font-size","11px").style("fill", C.muted)
+      .text("Value");
+
+    // ── Zoom ─────────────────────────────────────────────────────────────
+    const zoom = d3.zoom()
+      .scaleExtent([1, 10])
+      .translateExtent([[0,0],[iW,iH]])
+      .extent([[0,0],[iW,iH]])
+      .on("zoom", function(event) {
+        const t = event.transform;
+        const xNew = t.rescaleX(d3.scaleLinear().domain([0,iW]).range([0,iW]));
+
+        // Shift dots and paths
+        gClip.selectAll(".dot")
+          .attr("cx", d => t.applyX(xScale0(d.year)))
+          .attr("cy", d => yScale0(d.value));
+
+        // Redraw paths with shifted x
+        const areaFnZ = d3.area()
+          .x(d => t.applyX(xScale0(d.year))).y0(iH).y1(d => yScale0(d.value))
+          .curve(d3.curveMonotoneX);
+        const lineFnZ = d3.line()
+          .x(d => t.applyX(xScale0(d.year))).y(d => yScale0(d.value))
+          .curve(d3.curveMonotoneX);
+
+        gClip.select(".area-path").attr("d", areaFnZ);
+        gClip.select(".line-path").attr("d", lineFnZ);
+
+        // Update x-axis tick positions
+        g.select(".x-axis").call(
+          d3.axisBottom(xScale0).tickSize(0)
+        ).call(ax => ax.select(".domain").attr("stroke","#dbe8fb"))
+         .selectAll("text")
+           .attr("x", function(d) { return t.applyX(xScale0(d)) - xScale0(d); })
+           .style("font-size","11px").style("fill", C.text);
+
+        wrap.style.cursor = event.sourceEvent && event.sourceEvent.type === "mousemove"
+          ? "grabbing" : "grab";
+      });
+
+    svg.call(zoom).on("dblclick.zoom", () => svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity));
+
+    _lineZoom   = zoom;
+    _lineSvgSel = svg;
+  }
+
+  // ── Store last args for resize / tab-reveal redraws ───────────────────
+  let _lastBarArgs  = null;
+  let _lastLineArgs = null;
+
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => {
+      if (_lastBarArgs)  drawBar(..._lastBarArgs);
+      if (_lastLineArgs) drawLine(..._lastLineArgs);
+    });
+    document.querySelectorAll("#bar-chart-wrap, #line-chart-wrap")
+            .forEach(el => ro.observe(el));
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll(".viz-tab").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (btn.dataset.target === "chart-panel") {
+          setTimeout(function () {
+            if (_lastBarArgs)  drawBar(..._lastBarArgs);
+            if (_lastLineArgs) drawLine(..._lastLineArgs);
+          }, 60);
+        }
+      });
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════
+  //  ZOOM API  — called by VizTools toolbar buttons
+  // ══════════════════════════════════════════════════════════════════════
+  window.chartZoom = {
+    in()    { [_barSvgSel, _lineSvgSel].forEach((s, i) => { const z = [_barZoom,_lineZoom][i]; if(s&&z) s.transition().duration(300).call(z.scaleBy, 1.5); }); },
+    out()   { [_barSvgSel, _lineSvgSel].forEach((s, i) => { const z = [_barZoom,_lineZoom][i]; if(s&&z) s.transition().duration(300).call(z.scaleBy, 1/1.5); }); },
+    reset() { [_barSvgSel, _lineSvgSel].forEach((s, i) => { const z = [_barZoom,_lineZoom][i]; if(s&&z) s.transition().duration(400).call(z.transform, d3.zoomIdentity); }); },
+  };
+
+  // ══════════════════════════════════════════════════════════════════════
+  //  PUBLIC API  — same signature preserved for live-filter AJAX engine
+  // ══════════════════════════════════════════════════════════════════════
+  window.buildCharts = function (barLabels, barValues, lineLabels, lineValues, indicatorName) {
+    const name = indicatorName || "Observation";
+
+    const barTitle  = document.getElementById("bar-card-title");
+    const lineTitle = document.getElementById("line-card-title");
+    if (barTitle)  barTitle.textContent  = name;
+    if (lineTitle) lineTitle.textContent = name + " — Trend";
+
+    _lastBarArgs  = [barLabels,  barValues];
+    _lastLineArgs = [lineLabels, lineValues];
+
+    // Expose data snapshot for VizTools CSV / JSON export
+    window._chartData = {
+      bar:  barLabels.map((l, i) => ({ label: l, value: barValues[i]  ?? 0 })),
+      line: lineLabels.map((l, i) => ({ year:  l, value: lineValues[i] ?? 0 })),
+    };
+    window._currentIndicatorName = name;
+
+    drawBar(barLabels, barValues);
+    drawLine(lineLabels, lineValues);
+
+    const barY = document.getElementById("bar-y-label");
+    if (barY) barY.textContent = name + " Value";
+  };
+
+  // ── Initial render ────────────────────────────────────────────────────
+  window.buildCharts(
     {{ chart_labels|safe }},
     {{ chart_values|safe }},
     {{ line_chart_labels|safe }},
     {{ line_chart_values|safe }},
     "{{ indicator_name|escapejs }}"
-);
+  );
+
+}());
 </script>
 
 {% endblock %}
@@ -140,10 +477,8 @@ buildCharts(
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
-{# ── Observation data (used for inline GeoJSON levels) ────────────────── #}
 {{ data|json_script:"observation-data" }}
 
-{# ── Map config injected by the view ─────────────────────────────────── #}
 <script id="map-config" type="application/json">{
   "nameProp"  : "{{ map_name_prop }}",
   "geography" : "{{ selected_geography }}",
@@ -158,7 +493,6 @@ buildCharts(
   }
 }</script>
 
-{# ── Map container ─────────────────────────────────────────────────────── #}
 <div class="relative">
   <div id="choropleth-map" class="w-full rounded-lg shadow-inner" style="height:520px;"></div>
 
@@ -174,14 +508,13 @@ buildCharts(
     </svg>
   </div>
 
-  {# Legend — Leaflet control placed inside the relative container ────── #}
+  {# Legend #}
   <div id="map-legend" style="
        position:absolute; bottom:24px; right:12px; z-index:1000;
        background:#fff; border:1px solid #dbe8fb;
        border-radius:10px; box-shadow:0 4px 18px rgba(6,67,158,.13);
        padding:12px 14px; min-width:160px; font-family:'Inter',sans-serif;">
 
-    {# Title row #}
     <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;
                 border-bottom:1px solid #e8f0fc;padding-bottom:8px;">
       <span style="width:8px;height:8px;border-radius:50%;
@@ -193,10 +526,8 @@ buildCharts(
              max-width:130px;" title="{{ indicator_name }}">{{ indicator_name }}</span>
     </div>
 
-    {# Colour swatches — filled by updateLegend() #}
     <div id="legend-swatches" style="display:flex;flex-direction:column;gap:3px;"></div>
 
-    {# No-data row #}
     <div style="display:flex;align-items:center;gap:7px;
                 margin-top:8px;padding-top:7px;border-top:1px solid #e8f0fc;">
       <span style="width:16px;height:11px;border-radius:3px;flex-shrink:0;
@@ -205,27 +536,18 @@ buildCharts(
     </div>
   </div>
 </div>
- 
+
 <script>
 (function () {
   "use strict";
 
-  // ── Config ────────────────────────────────────────────────────────────
-  const cfg      = JSON.parse(document.getElementById("map-config").textContent);
-  const NAME_PROP = cfg.nameProp;   // adm0_name | adm1_name | adm2_name | adm3_name
-  const USE_API   = cfg.useApi;     // true for woreda (large file)
+  const cfg       = JSON.parse(document.getElementById("map-config").textContent);
+  const NAME_PROP = cfg.nameProp;
+  const USE_API   = cfg.useApi;
 
-  // ── Colour scale ─────────────────────────────────────────────────────
-  // 7-step sequential palette anchored on EPHI blue (#06439e)
-  // lightest → darkest so low values are pale, high values are deep navy
   const PALETTE = [
-    "#e8f0fc",   // near-white tint
-    "#b3cdf4",   // light blue
-    "#7badf5",   // mid-light blue
-    "#4285e8",   // medium blue
-    "#1a5cbf",   // EPHI mid blue
-    "#06439e",   // EPHI primary blue
-    "#032a68"    // deep EPHI navy
+    "#e8f0fc", "#b3cdf4", "#7badf5", "#4285e8",
+    "#1a5cbf", "#06439e", "#032a68"
   ];
   let minVal = 0, maxVal = 100;
 
@@ -236,33 +558,25 @@ buildCharts(
     return PALETTE[Math.min(Math.floor(ratio * PALETTE.length), PALETTE.length - 1)];
   }
 
-  // ── Legend renderer ───────────────────────────────────────────────────
   function updateLegend() {
     const swatchContainer = document.getElementById("legend-swatches");
     const titleEl         = document.getElementById("legend-title");
     if (!swatchContainer) return;
-
-    // Update title with current indicator (passed from window if refreshMap updated it)
     if (titleEl && window._currentIndicatorName) {
       titleEl.textContent = window._currentIndicatorName;
       titleEl.title       = window._currentIndicatorName;
     }
-
     swatchContainer.innerHTML = "";
-
-    const step  = (maxVal - minVal) / PALETTE.length;
-    const fmt   = v => v.toLocaleString(undefined, { maximumFractionDigits: 0 });
-
-    // Render from darkest (highest) → lightest (lowest) — natural reading order
+    const step = (maxVal - minVal) / PALETTE.length;
+    const fmt  = v => v.toLocaleString(undefined, { maximumFractionDigits: 0 });
     for (let i = PALETTE.length - 1; i >= 0; i--) {
-      const lo = minVal + i * step;
-      const hi = minVal + (i + 1) * step;
+      const lo  = minVal + i * step;
+      const hi  = minVal + (i + 1) * step;
       const row = document.createElement("div");
       row.style.cssText = "display:flex;align-items:center;gap:7px;";
       row.innerHTML =
         `<span style="width:16px;height:11px;border-radius:3px;flex-shrink:0;
-                      background:${PALETTE[i]};
-                      border:1px solid rgba(6,67,158,.15);
+                      background:${PALETTE[i]};border:1px solid rgba(6,67,158,.15);
                       display:inline-block;"></span>
          <span style="font-size:10px;color:#475569;white-space:nowrap;">
            ${fmt(lo)} – ${fmt(hi)}
@@ -271,39 +585,19 @@ buildCharts(
     }
   }
 
-  // ── Initialise Leaflet ────────────────────────────────────────────────
-  // Ethiopia's geographic bounding box (lon 33–48, lat 3–15)
-  // maxBounds prevents panning outside it; noWrap on the tile layer
-  // stops the world from repeating when the user zooms out.
-  const ETH_BOUNDS = L.latLngBounds(
-    L.latLng(3.0,  33.0),   // SW corner
-    L.latLng(15.5, 48.5)    // NE corner
-  );
-
+  const ETH_BOUNDS = L.latLngBounds(L.latLng(3.0, 33.0), L.latLng(15.5, 48.5));
   const map = L.map("choropleth-map", {
-    zoomControl:     true,
-    worldCopyJump:   false,   // don't jump to repeated copy on pan
-    maxBounds:       ETH_BOUNDS,
-    maxBoundsViscosity: 1.0,  // hard wall — can't drag outside bounds at all
-    minZoom:         5,       // prevent zooming so far out the world repeats
-    center: [9.145, 40.49],
-    zoom: 6
+    zoomControl: true, worldCopyJump: false,
+    maxBounds: ETH_BOUNDS, maxBoundsViscosity: 1.0,
+    minZoom: 5, center: [9.145, 40.49], zoom: 6
   });
-
-  L.tileLayer(
-    "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    {
-      attribution:
-        ' ',
-      maxZoom: 19,
-      noWrap:  true,      // tiles don't repeat outside [-180, 180]
-      bounds:  ETH_BOUNDS, // only request tiles inside Ethiopia's bbox
-      crossOrigin: true
-    }
-  ).addTo(map);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: ' ', maxZoom: 19, noWrap: true,
+    bounds: ETH_BOUNDS, crossOrigin: true
+  }).addTo(map);
 
   let geoLayer = null;
-  let _pendingGeojson = null; // stored if render happens before tab is visible
+  let _pendingGeojson = null;
 
   function _fitBounds() {
     if (geoLayer && geoLayer.getBounds().isValid()) {
@@ -311,28 +605,18 @@ buildCharts(
     }
   }
 
-  // ── Render a FeatureCollection on the map ─────────────────────────────
   function renderGeoJSON(geojson) {
     if (geoLayer) { map.removeLayer(geoLayer); }
-
-    // Attach display name & value to each feature
     geojson.features.forEach(function (f) {
       f.properties._dispName = (f.properties[NAME_PROP] || "").trim();
-      // _value may already be set (API path) or needs lookup (inline path)
       if (f.properties._value === undefined) {
         f.properties._value = dataMap[f.properties._dispName.toLowerCase()];
       }
     });
-
     geoLayer = L.geoJSON(geojson, {
       style: function (feature) {
-        return {
-          fillColor  : getColor(feature.properties._value),
-          fillOpacity: 0.8,
-          color      : "#6b7280",
-          weight     : 0.8,
-          opacity    : 1
-        };
+        return { fillColor: getColor(feature.properties._value),
+                 fillOpacity: 0.8, color: "#6b7280", weight: 0.8, opacity: 1 };
       },
       onEachFeature: function (feature, layer) {
         const name = feature.properties._dispName || "Unknown";
@@ -340,11 +624,8 @@ buildCharts(
         const fmt  = val !== undefined && val !== null
           ? Number(val).toLocaleString(undefined, { maximumFractionDigits: 2 })
           : "No data";
-
-        layer.bindTooltip(
-          `<strong>${name}</strong><br/>Value: ${fmt}`,
-          { sticky: true, opacity: 0.97 }
-        );
+        layer.bindTooltip(`<strong>${name}</strong><br/>Value: ${fmt}`,
+                          { sticky: true, opacity: 0.97 });
         layer.on({
           mouseover: function (e) {
             e.target.setStyle({ weight: 2.5, color: "#1e3a8a", fillOpacity: 0.95 });
@@ -354,132 +635,80 @@ buildCharts(
         });
       }
     }).addTo(map);
-
     updateLegend();
     document.getElementById("map-loading").classList.add("hidden");
-
-    // If the map panel is currently visible, fit now; otherwise defer to tab click
     const panel = document.getElementById("map-panel");
     if (panel && !panel.classList.contains("hidden")) {
       _fitBounds();
     } else {
-      _pendingGeojson = true; // signal the tab handler to fit on reveal
+      _pendingGeojson = true;
     }
   }
 
-  // ── Build dataMap from inline Django context (non-woreda levels) ───────
-  const observations = JSON.parse(
-    document.getElementById("observation-data").textContent
-  );
+  const observations = JSON.parse(document.getElementById("observation-data").textContent);
   const dataMap = {};
   observations.forEach(function (item) {
     if (!item.label) return;
     dataMap[item.label.trim().toLowerCase()] = item.value;
-    if (item.value < minVal || minVal === 0) minVal = item.value;
-    if (item.value > maxVal || maxVal === 100) maxVal = item.value;
   });
-  // Recalculate from actual data
   const vals = observations.map(function (d) { return d.value; });
   if (vals.length) {
     minVal = Math.min.apply(null, vals);
     maxVal = Math.max.apply(null, vals);
   }
 
-  // ── Fetch and render ──────────────────────────────────────────────────
   if (USE_API) {
-    // For woreda: fetch GeoJSON (with values pre-merged) from the API
     document.getElementById("map-loading").classList.remove("hidden");
-
     const params = new URLSearchParams();
-    Object.entries(cfg.apiParams).forEach(function ([k, v]) {
-      if (v) params.set(k, v);
-    });
-
+    Object.entries(cfg.apiParams).forEach(function ([k, v]) { if (v) params.set(k, v); });
     fetch("/api/geojson/?" + params.toString())
-      .then(function (r) {
-        if (!r.ok) throw new Error("GeoJSON API returned " + r.status);
-        return r.json();
-      })
+      .then(function (r) { if (!r.ok) throw new Error("GeoJSON API " + r.status); return r.json(); })
       .then(function (geojson) {
-        // Values already merged by the API — just read min/max
-        const apiVals = geojson.features
-          .map(function (f) { return f.properties.value; })
-          .filter(function (v) { return v !== null && v !== undefined; });
-        if (apiVals.length) {
-          minVal = Math.min.apply(null, apiVals);
-          maxVal = Math.max.apply(null, apiVals);
-        }
-        // Mark values as already set so renderGeoJSON skips the dataMap lookup
-        geojson.features.forEach(function (f) {
-          f.properties._value = f.properties.value;
-        });
+        const apiVals = geojson.features.map(f => f.properties.value)
+                                        .filter(v => v !== null && v !== undefined);
+        if (apiVals.length) { minVal = Math.min.apply(null, apiVals); maxVal = Math.max.apply(null, apiVals); }
+        geojson.features.forEach(f => { f.properties._value = f.properties.value; });
         renderGeoJSON(geojson);
       })
       .catch(function (err) {
         console.error("VizHub map error:", err);
         document.getElementById("map-loading").classList.add("hidden");
       });
-
   } else {
-    // For national/regional/zone: GeoJSON is inlined by the view
     let geojsonData;
-    try {
-      geojsonData = JSON.parse('{{ map_geojson|escapejs }}');
-    } catch (e) {
-      console.error("VizHub: could not parse inline map_geojson", e);
-      return;
-    }
+    try { geojsonData = JSON.parse('{{ map_geojson|escapejs }}'); }
+    catch (e) { console.error("VizHub: could not parse inline map_geojson", e); return; }
     renderGeoJSON(geojsonData);
   }
 
-  // ── Invalidate Leaflet size + fit bounds when Map tab becomes visible ───
   document.querySelectorAll(".viz-tab").forEach(function (btn) {
     btn.addEventListener("click", function () {
       if (btn.dataset.target === "map-panel") {
         setTimeout(function () {
           map.invalidateSize();
-          if (_pendingGeojson) {
-            _fitBounds();
-            _pendingGeojson = false;
-          }
+          if (_pendingGeojson) { _fitBounds(); _pendingGeojson = false; }
         }, 80);
       }
     });
   });
 
-  // ── refreshMap(params) — called by live-filter engine ─────────────────
   window.refreshMap = function (params) {
     const geography = params.get("geography") || "regional";
     const apiParams = new URLSearchParams(params);
     apiParams.set("level", geography);
-
-    if (geography === "woreda") {
-      document.getElementById("map-loading").classList.remove("hidden");
-    }
-
+    if (geography === "woreda") document.getElementById("map-loading").classList.remove("hidden");
     fetch("/api/geojson/?" + apiParams.toString())
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(function (geojson) {
-        const propMap = {
-          national: "adm0_name", regional: "adm1_name",
-          zone:     "adm2_name", woreda:   "adm3_name"
-        };
+        const propMap = { national:"adm0_name", regional:"adm1_name", zone:"adm2_name", woreda:"adm3_name" };
         const newNameProp = propMap[geography] || "adm1_name";
-
-        const vals = geojson.features
-          .map(f => f.properties.value)
-          .filter(v => v !== null && v !== undefined);
-        if (vals.length) {
-          minVal = Math.min.apply(null, vals);
-          maxVal = Math.max.apply(null, vals);
-        }
-
+        const vs = geojson.features.map(f => f.properties.value).filter(v => v !== null && v !== undefined);
+        if (vs.length) { minVal = Math.min.apply(null, vs); maxVal = Math.max.apply(null, vs); }
         geojson.features.forEach(function (f) {
           f.properties[newNameProp] = f.properties[newNameProp] || "";
           f.properties._value    = f.properties.value;
           f.properties._dispName = (f.properties[newNameProp] || "").trim();
         });
-
         renderGeoJSON(geojson);
       })
       .catch(err => {

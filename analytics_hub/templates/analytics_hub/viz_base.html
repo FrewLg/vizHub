@@ -3,89 +3,234 @@
 
 {% block workspace %}
 
-<div class="bg-white dark:bg-gray-800 p-4 rounded-lg shadow-sm border dark:border-gray-700">
+<div id="viz-card" class="bg-white dark:bg-gray-800 p-4 rounded-lg shadow-sm border dark:border-gray-700">
 
-    <div class="flex justify-between items-center mb-4">
+    {# ── Header row: title + toolbar ──────────────────────────────── #}
+    <div class="flex flex-wrap justify-between items-start gap-3 mb-3">
+
         <div>
-            <h2 class="font-bold text-lg">
-                {% block viz_title %}
-                    Visualization
-                {% endblock %}
+            <h2 class="font-bold text-lg leading-tight">
+                {% block viz_title %}Visualization{% endblock %}
             </h2>
-
-            <p class="text-xs text-gray-500 dark:text-gray-400">
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                 {% block viz_description %}
                 <strong id="viz-indicator-label">{{ indicator_name }}</strong>
                 {% endblock %}
             </p>
         </div>
 
-        {% block viz_actions %}
-        {% endblock %}
+        {# ── Chart Toolbar ─────────────────────────────────────────── #}
+        <div id="chart-toolbar"
+             class="flex flex-wrap items-center gap-1.5"
+             role="toolbar" aria-label="Chart tools">
+
+            {# ── Download group ──────────────────────────────────── #}
+            <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#f0f5ff] dark:bg-[#0f1f3d] border border-[#dbe8fb] dark:border-[#1a3366]">
+                <span class="text-[9px] font-semibold uppercase tracking-widest text-[#64748b] mr-1 select-none">↓ Save</span>
+
+                {# PNG #}
+                <button id="btn-dl-png"
+                        class="chart-tool-btn"
+                        title="Download chart as PNG"
+                        onclick="VizTools.downloadPNG()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8.5 8.5h.01M3 15l5-5 4 4 3-3 6 6"/></svg>
+                    PNG
+                </button>
+
+                {# SVG #}
+                <button id="btn-dl-svg"
+                        class="chart-tool-btn"
+                        title="Download chart as SVG (scalable vector)"
+                        onclick="VizTools.downloadSVG()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M12 3v12m0 0-4-4m4 4 4-4M5 20h14"/></svg>
+                    SVG
+                </button>
+
+                {# CSV #}
+                <button id="btn-dl-csv"
+                        class="chart-tool-btn"
+                        title="Download raw data as CSV"
+                        onclick="VizTools.downloadCSV()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                    CSV
+                </button>
+
+                {# JSON #}
+                <button id="btn-dl-json"
+                        class="chart-tool-btn"
+                        title="Download raw data as JSON"
+                        onclick="VizTools.downloadJSON()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                    JSON
+                </button>
+
+                {# PDF report #}
+                <button id="btn-dl-pdf"
+                        class="chart-tool-btn chart-tool-btn--accent"
+                        title="Download PDF analysis report"
+                        onclick="VizTools.downloadPDF()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+                        <line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="15" y2="16"/><line x1="9" y1="8" x2="11" y2="8"/></svg>
+                    PDF
+                </button>
+            </div>
+
+            {# ── Zoom group ───────────────────────────────────────── #}
+            <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#f0f5ff] dark:bg-[#0f1f3d] border border-[#dbe8fb] dark:border-[#1a3366]">
+                <span class="text-[9px] font-semibold uppercase tracking-widest text-[#64748b] mr-1 select-none">⌕ Zoom</span>
+
+                <button id="btn-zoom-in"
+                        class="chart-tool-btn"
+                        title="Zoom in"
+                        onclick="VizTools.zoomIn()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                </button>
+
+                <button id="btn-zoom-out"
+                        class="chart-tool-btn"
+                        title="Zoom out"
+                        onclick="VizTools.zoomOut()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                </button>
+
+                <button id="btn-zoom-reset"
+                        class="chart-tool-btn"
+                        title="Reset zoom / pan"
+                        onclick="VizTools.zoomReset()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    Reset
+                </button>
+            </div>
+
+            {# ── View group ───────────────────────────────────────── #}
+            <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#f0f5ff] dark:bg-[#0f1f3d] border border-[#dbe8fb] dark:border-[#1a3366]">
+
+                {# Fullscreen toggle #}
+                <button id="btn-fullscreen"
+                        class="chart-tool-btn"
+                        title="Fullscreen chart"
+                        onclick="VizTools.toggleFullscreen()">
+                    <svg id="fs-icon-expand" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                    <svg id="fs-icon-collapse" class="w-3.5 h-3.5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 0 2-2h3M3 16h3a2 2 0 0 0 2 2v3"/></svg>
+                </button>
+
+                {# Share / copy link #}
+                <button id="btn-share"
+                        class="chart-tool-btn"
+                        title="Copy shareable link"
+                        onclick="VizTools.copyLink()">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+                        <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                </button>
+            </div>
+
+        </div>{# /chart-toolbar #}
+
+        {% block viz_actions %}{% endblock %}
     </div>
 
-    <!-- Tabs -->
-
+    {# ── Tabs ──────────────────────────────────────────────────────── #}
     <div class="border-b border-gray-200 dark:border-gray-700">
         <nav class="flex space-x-6">
-
-            <button
-                class="viz-tab active py-2 border-b-2 border-blue-600"
-                data-target="chart-panel">
-                 Chart
-            </button>
-
-            <button
-                class="viz-tab py-2"
-                data-target="table-panel">
-                 Table
-            </button>
-
+            <button class="viz-tab active py-2 border-b-2 border-blue-600" data-target="chart-panel">📊 Chart</button>
+            <button class="viz-tab py-2" data-target="table-panel">📋 Table</button>
             {% if show_map %}
-            <button
-                class="viz-tab py-2"
-                data-target="map-panel">
-                Map
-            </button>
+            <button class="viz-tab py-2" data-target="map-panel">🗺 Map</button>
             {% endif %}
-
         </nav>
     </div>
 
-    <!-- Chart -->
-
-    <div
-        id="chart-panel"
-        class="viz-panel pt-4">
-
-        {% block chart_content %}
-        {% endblock %}
-
+    {# ── Chart panel ───────────────────────────────────────────────── #}
+    <div id="chart-panel" class="viz-panel pt-4">
+        {% block chart_content %}{% endblock %}
     </div>
 
-      
-   
-
-    <div
-        id="table-panel"
-        class="viz-panel hidden pt-4">
-
-        {% block table_content %}
-        {% endblock %}
-
+    {# ── Table panel ───────────────────────────────────────────────── #}
+    <div id="table-panel" class="viz-panel hidden pt-4">
+        {% block table_content %}{% endblock %}
     </div>
 
-    <!-- Map -->
-
+    {# ── Map panel ─────────────────────────────────────────────────── #}
     {% if show_map %}
-    <div
-        id="map-panel"
-        class="viz-panel hidden pt-4">
-
-        {% block map_content %}
-        {% endblock %}
-
+    <div id="map-panel" class="viz-panel hidden pt-4">
+        {% block map_content %}{% endblock %}
     </div>
     {% endif %}
- 
+
+</div>{# /viz-card #}
+
+{# ── PDF modal — shown while generating report ─────────────────────── #}
+<div id="pdf-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl p-8 max-w-sm w-full text-center">
+        <div class="text-4xl mb-3">📄</div>
+        <h3 class="font-bold text-base mb-1 text-[#1a2340] dark:text-gray-100">Generating PDF Report</h3>
+        <p class="text-xs text-gray-500 dark:text-gray-400 mb-4">
+            Capturing chart, table and indicator description…
+        </p>
+        <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">
+            <div id="pdf-progress" class="bg-[#06439e] h-1.5 rounded-full transition-all duration-300" style="width:0%"></div>
+        </div>
+    </div>
+</div>
+
+{# ── Toast notification ──────────────────────────────────────────────── #}
+<div id="viz-toast"
+     class="hidden fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-lg shadow-lg
+            bg-[#06439e] text-white text-xs font-medium flex items-center gap-2
+            transition-all duration-300">
+    <span id="viz-toast-text"></span>
+</div>
+
+{# ── Toolbar styles (scoped, no Tailwind purge needed) ───────────────── #}
+<style>
+.chart-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #06439e;
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, color .15s;
+    white-space: nowrap;
+    font-family: 'Inter', system-ui, sans-serif;
+}
+.chart-tool-btn:hover {
+    background: #e8f0fc;
+    border-color: #b3cdf4;
+}
+.dark .chart-tool-btn { color: #7badf5; }
+.dark .chart-tool-btn:hover { background: #1a3366; border-color: #2d4f8a; }
+
+.chart-tool-btn--accent { color: #0e8a4a; }
+.chart-tool-btn--accent:hover { background: #dcfce7; border-color: #86efac; }
+.dark .chart-tool-btn--accent { color: #4ade80; }
+.dark .chart-tool-btn--accent:hover { background: #14532d; border-color: #166534; }
+
+/* Fullscreen overlay */
+#viz-card.viz-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 1200 !important;
+    border-radius: 0 !important;
+    overflow-y: auto;
+    padding: 24px !important;
+}
+</style>
+
 {% endblock %}
