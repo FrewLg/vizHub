@@ -156,7 +156,7 @@ Analysis Observation:  {{ indicator_name|default:"Observation" }}
       .on("mouseover", function(event, d) {
         d3.select(this).attr("fill", C.primary);
         tip().style("opacity","1")
-          .html(`<strong>${d.label}</strong><br/>Value: ${d.value.toLocaleString(undefined,{maximumFractionDigits:2})}`);
+          .html(`<strong>${d.label}</strong><br/> : ${d.value.toLocaleString(undefined,{maximumFractionDigits:2})}`);
       })
       .on("mousemove", function(event) {
         tip().style("left",(event.clientX+14)+"px").style("top",(event.clientY-40)+"px");
@@ -624,7 +624,7 @@ Analysis Observation:  {{ indicator_name|default:"Observation" }}
         const fmt  = val !== undefined && val !== null
           ? Number(val).toLocaleString(undefined, { maximumFractionDigits: 2 })
           : "No data";
-        layer.bindTooltip(`<strong>${name}</strong><br/>Value: ${fmt}`,
+        layer.bindTooltip(`<strong>${name}</strong><br/>: ${fmt}`,
                           { sticky: true, opacity: 0.97 });
         layer.on({
           mouseover: function (e) {

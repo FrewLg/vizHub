@@ -143,10 +143,10 @@
     {# ── Tabs ──────────────────────────────────────────────────────── #}
     <div class="border-b border-gray-200 dark:border-gray-700">
         <nav class="flex space-x-6">
-            <button class="viz-tab active py-2 border-b-2 border-blue-600" data-target="chart-panel">📊 Chart</button>
-            <button class="viz-tab py-2" data-target="table-panel">📋 Table</button>
+            <button class="viz-tab active py-2 border-b-2 border-blue-600" data-target="chart-panel"><i class="fa fa-chart-pie m-2"></i> Chart</button>
+            <button class="viz-tab py-2" data-target="table-panel"><i class="fas fa-table m-2"></i>Pivot Table</button>
             {% if show_map %}
-            <button class="viz-tab py-2" data-target="map-panel">🗺 Map</button>
+            <button class="viz-tab py-2" data-target="map-panel"><i class="fas fa-map m-2"></i> Map</button>
             {% endif %}
         </nav>
     </div>
@@ -173,7 +173,7 @@
 {# ── PDF modal — shown while generating report ─────────────────────── #}
 <div id="pdf-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/40">
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl p-8 max-w-sm w-full text-center">
-        <div class="text-4xl mb-3">📄</div>
+        <div class="text-4xl mb-3"><i class="fa fa-table"></i></div>
         <h3 class="font-bold text-base mb-1 text-[#1a2340] dark:text-gray-100">Generating PDF Report</h3>
         <p class="text-xs text-gray-500 dark:text-gray-400 mb-4">
             Capturing chart, table and indicator description…
